@@ -47,6 +47,11 @@ enum SelfTest {
         fresh.readSensors()
         render(ContentView(model: model, control: fresh).background(Color(nsColor: .windowBackgroundColor)),
                appearance: .darkAqua, to: "\(outputDirectory)/pencere-kurulumsuz.png")
+        let unlimited = ControlModel()
+        unlimited.readOnly = true
+        unlimited.loadSample(limit: 100)
+        render(ContentView(model: model, control: unlimited).background(Color(nsColor: .windowBackgroundColor)),
+               appearance: .darkAqua, to: "\(outputDirectory)/pencere-sinirsiz.png")
         let sliders = HStack(spacing: 20) {
             Image(nsImage: StatusIcon.make(on: true, lines: ["75°C", "4548rpm"]))
             Image(nsImage: StatusIcon.make(on: false, lines: []))
@@ -84,7 +89,7 @@ enum SelfTest {
                 .background(Color(nsColor: .windowBackgroundColor))
         }
         let sheet = HStack(alignment: .top, spacing: 16) {
-            panel(awake: false, 100) { $0.loadSample(fan: .automatic) }
+            panel(awake: false, 100) { $0.loadSample(fan: .automatic, limit: 100) }
             panel(awake: true, 82) { $0.loadSample(fan: .manual) }
             panel(awake: true, 88, onAC: false) { $0.loadSample(fan: .full, action: .discharge) }
             panel(awake: false, 60, onAC: false) { _ in }

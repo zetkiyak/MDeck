@@ -225,28 +225,36 @@ struct PanelView: View {
 
     private var batteryCard: some View {
         PanelCard {
-            PanelRow(symbol: Formatters.batterySymbol(model.battery), active: control.settings.chargeAction != .none,
-                     title: t("Battery"), detail: control.panelCharge(model.battery), info: .charge, openInfo: $openInfo) {
-                if let battery = model.battery {
-                    Text(pct(battery.percent)).font(.title3.weight(.medium)).monospacedDigit()
-                }
+            PanelRow(symbol: Formatters.batterySymbol(model.battery), active: control.limitOn,
+                     title: t("Battery"), detail: batteryDetail, info: .charge, openInfo: $openInfo) {
+                Toggle(t("Charge limit"), isOn: Binding(get: { control.limitOn }, set: { control.setLimitOn($0) }))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(!control.ready)
             }
             InfoText(info: .charge, open: openInfo)
-            PanelSlider(name: t("Charge limit"), text: limit.wrappedValue >= 100 ? t("No limit") : t("Limit {0}", Pct(Int(limit.wrappedValue))),
-                        value: limit, range: Double(ControlSettings.limitRange.lowerBound)...100) {
-                guard let value = draftLimit else { return }
-                control.setLimit(Int(value))
-                draftLimit = nil
+            if control.limitOn {
+                PanelSlider(name: t("Charge limit"), text: t("Limit {0}", Pct(Int(limit.wrappedValue))),
+                            value: limit, range: ControlModel.sliderRange) {
+                    guard let value = draftLimit else { return }
+                    control.setLimit(Int(value))
+                    draftLimit = nil
+                }
+                .disabled(!control.ready)
+                if ChargeAdvice.needsWarning(Int(limit.wrappedValue)) {
+                    Label(ChargeAdvice.warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                chargeButtons
             }
-            .disabled(!control.ready)
-            if ChargeAdvice.needsWarning(Int(limit.wrappedValue)) {
-                Label(ChargeAdvice.warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            chargeButtons
         }
+    }
+
+    private var batteryDetail: String {
+        let state = control.panelCharge(model.battery)
+        return model.battery.map { pct($0.percent) + " · " + state } ?? state
     }
 
     @ViewBuilder private var chargeButtons: some View {

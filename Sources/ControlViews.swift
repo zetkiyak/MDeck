@@ -107,37 +107,43 @@ struct ControlColumn: View {
 
     private var chargeCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            heading("battery.75percent", t("Charge limit"), control.ready && control.settings.chargeLimit < 100) {
-                Text(Int(limit.wrappedValue) >= 100 ? t("None") : pct(Int(limit.wrappedValue)))
-                    .font(.title3.monospacedDigit().weight(.medium))
+            heading("battery.75percent", t("Charge limit"), control.ready && control.limitOn) {
+                if control.limitOn {
+                    Text(pct(Int(limit.wrappedValue))).font(.title3.monospacedDigit().weight(.medium))
+                }
+                Toggle(t("Charge limit"), isOn: Binding(get: { control.limitOn }, set: { control.setLimitOn($0) }))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
             }
             Text(control.chargeSummary(battery)).font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Slider(value: limit, in: Double(ControlSettings.limitRange.lowerBound)...100) { editing in
-                guard !editing, let value = draftLimit else { return }
-                control.setLimit(Int(value))
-                draftLimit = nil
-            }
-            .accessibilityLabel(t("Charge limit"))
-            if ChargeAdvice.needsWarning(Int(limit.wrappedValue)) {
-                Label(ChargeAdvice.warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // Yan yana sığmayan dillerde düğmeler alt alta iner.
-            ViewThatFits(in: .horizontal) {
-                HStack { actions }
-                VStack(alignment: .leading) { actions }
+            if control.limitOn {
+                Slider(value: limit, in: ControlModel.sliderRange) { editing in
+                    guard !editing, let value = draftLimit else { return }
+                    control.setLimit(Int(value))
+                    draftLimit = nil
+                }
+                .accessibilityLabel(t("Charge limit"))
+                if ChargeAdvice.needsWarning(Int(limit.wrappedValue)) {
+                    Label(ChargeAdvice.warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                // Yan yana sığmayan dillerde düğmeler alt alta iner.
+                ViewThatFits(in: .horizontal) {
+                    HStack { actions }
+                    VStack(alignment: .leading) { actions }
+                }
             }
         }
         .disabled(!control.ready)
-        .card(active: control.ready && control.settings.chargeLimit < 100)
+        .card(active: control.ready && control.limitOn)
     }
 
     @ViewBuilder private var actions: some View {
         action(t("Drain to Limit"), .discharge, possible: (battery?.percent ?? 0) > control.settings.chargeLimit)
         action(t("Charge Once to Full"), .topUp,
-               possible: control.settings.chargeLimit < 100 && (battery?.percent ?? 100) < 100)
+               possible: (battery?.percent ?? 100) < 100)
     }
 
     private func action(_ title: String, _ action: ChargeAction, possible: Bool) -> some View {

@@ -6,6 +6,8 @@ import Foundation
 enum ChargeAdvice {
     static let healthy = 50...80
     static let best = 60
+    /// Yeni kurulumda ve saklanmış sınır yokken kullanılan değer.
+    static let initial = 80
     static var warning: String {
         t("50% to 80% is better for battery health. We recommend 60%.")
     }
@@ -39,7 +41,11 @@ final class ControlModel: ObservableObject {
     var onChange: (() -> Void)?
     var readOnly = false
 
+    /// Kaydırıcının aralığı; %100 "sınır yok" demek, onu anahtar yapar.
+    static let sliderRange = Double(ControlSettings.limitRange.lowerBound)...99
+
     private static let menuBarKey = "menuCubugundaSicaklik"
+    private static let savedLimitKey = "saklananSarjSiniri"
     private let smc = SMC()
     private var connection: NSXPCConnection?
     private var timer: Timer?
@@ -123,6 +129,23 @@ final class ControlModel: ObservableObject {
         send(new)
     }
 
+    var limitOn: Bool { settings.chargeLimit < 100 }
+
+    /// Kapatınca sınır kalkar ve süren işlem biter; seçili yüzde saklanır, açınca geri gelir.
+    func setLimitOn(_ on: Bool) {
+        guard !readOnly, helper == .ready, on != limitOn else { return }
+        var new = settings
+        if on {
+            let saved = UserDefaults.standard.integer(forKey: Self.savedLimitKey)
+            new.chargeLimit = Self.sliderRange.contains(Double(saved)) ? saved : ChargeAdvice.initial
+        } else {
+            UserDefaults.standard.set(settings.chargeLimit, forKey: Self.savedLimitKey)
+            new.chargeLimit = 100
+        }
+        new.chargeAction = .none
+        send(new)
+    }
+
     func toggle(_ action: ChargeAction) {
         var new = settings
         new.chargeAction = new.chargeAction == action ? .none : action
@@ -191,8 +214,8 @@ final class ControlModel: ObservableObject {
         runAdmin(HelperInstaller.installScript(source: source, uid: getuid()),
                  prompt: t("MDeck will install its helper for fan and charge control."),
                  success: t("Fan and charge control installed.")) { [weak self] in
-            // İlk kurulumda AlDente'deki sınır devralınır.
-            if firstTime, let limit = OldApps.alDenteLimit() { self?.adoptLimit(limit) }
+            // Şarj sınırı ilk kurulumda açık gelir; AlDente'de sınır varsa o devralınır.
+            if firstTime { self?.startLimit(alDente: OldApps.alDenteLimit()) }
         }
     }
 
@@ -202,15 +225,18 @@ final class ControlModel: ObservableObject {
                  success: t("Helper removed. macOS controls the fan and charging.")) {}
     }
 
-    private func adoptLimit(_ limit: Int) {
+    private func startLimit(alDente: Int?) {
         Task { @MainActor in
             for _ in 0..<20 where helper != .ready {
                 refresh()
                 try? await Task.sleep(nanoseconds: 300_000_000)
             }
             guard helper == .ready, settings.chargeLimit == 100 else { return }
+            let alDente = alDente.flatMap { $0 < 100 ? $0 : nil }
+            let limit = alDente ?? ChargeAdvice.initial
             setLimit(limit)
-            message = t("Installed. Charge limit set to {0}, as in AlDente.", Pct(limit))
+            message = alDente == nil ? t("Installed. Charge limit is on: {0}.", Pct(limit))
+                : t("Installed. Charge limit set to {0}, as in AlDente.", Pct(limit))
         }
     }
 
