@@ -1,78 +1,153 @@
-# MDeck
+<p align="center"><img src="docs/icon.png" width="128" alt="MDeck icon"></p>
 
-Kişisel Mac yardımcısı: kapak kapalıyken uyanık kalma, fan kontrolü ve şarj sınırı. Macs Fan Control ile AlDente'nin yerini alır.
+<h1 align="center">MDeck</h1>
 
-Kapak kapalıyken Mac'in uyumasını açıp kapatan küçük bir uygulama. Arkada `pmset -a disablesleep 1` ve `0` komutlarını çalıştırır. Kapak kapanınca ekranı da söndürür; Mac ve açık oturumlar çalışmaya devam eder.
+<p align="center">
+A small macOS menu bar app for Apple silicon MacBooks: stay awake with the lid closed, control the fan, and limit charging.<br>
+<a href="README.tr.md">Türkçe</a>
+</p>
 
-## Kurulum
+> [!WARNING]
+> MDeck writes to undocumented SMC keys with root privileges. It was built and tested on **one Mac** (MacBook Pro, M2 Max, macOS 26.5.1). On other chips and macOS versions parts of it may not work, or may need changes. Read [Compatibility](#compatibility) before you install it, and use it at your own risk.
+
+This is a personal project shared as source code, not a finished product. There is no signed download. You build it yourself, and you are encouraged to adapt it to your own Mac. The [Porting to your Mac](#porting-to-your-mac) section shows where the model-specific parts are.
+
+<p align="center"><img src="docs/screenshots/menu-bar-panel-dark.png" alt="Menu bar panel in four states"></p>
+
+## Features
+
+- **Stay awake with the lid closed.** Runs `pmset -a disablesleep 1`, so the Mac and your sessions keep running with the lid closed. Optionally turns the display off when the lid closes, keeps running on battery or only when plugged in, and goes to sleep at a battery level you choose.
+- **Fan control.** Auto (macOS), Manual (a fixed speed) or Full. In Manual mode the fan goes to full speed if the hottest core reaches 95°C, and back to your setting below 85°C. If the temperature can't be read, the fan goes back to macOS.
+- **Charge limit.** A switch plus a 20–99% slider. At the limit charging stops and the Mac runs on the adapter, and it starts again 2 points below. "Drain to Limit" runs on battery while plugged in, and "Charge Once to Full" ignores the limit one time.
+- **Desktop widget.** Shows whether the Mac stays awake and the battery level. The medium size has switches.
+- **13 languages,** including right-to-left Arabic. The app follows the Mac's language, or you can pick one in the window.
+
+| Window | Widgets | Arabic (right-to-left) |
+|---|---|---|
+| <img src="docs/screenshots/window.png" width="330"> | <img src="docs/screenshots/widgets.png" width="180"> | <img src="docs/screenshots/menu-bar-panel-arabic.png" width="330"> |
+
+The menu bar icon is a gauge with an M. A bright arc means "stay awake" is on. The temperature and fan speed next to it are optional.
+
+<img src="docs/screenshots/menu-bar-icon.png" width="252" alt="Menu bar icon, on and off">
+
+The screenshots are rendered by the app's own self-test (`--selftest`) with sample values. They are not photos of a running Mac.
+
+## Compatibility
+
+### Chips
+
+The app is built for **Apple silicon only** (`arm64-apple-macos14.0`). Intel Macs are not supported: their SMC uses different keys for charging, so building for x86 alone would not be enough.
+
+| Feature | How it works | M2 (tested) | M1 | M3 | M4 | M5 |
+|---|---|---|---|---|---|---|
+| Stay awake with lid closed | `pmset disablesleep` | ✅ | Expected to work | Expected to work | Expected to work | Expected to work |
+| Temperature | SMC keys in `Core/SMC.swift` | ✅ | Partly (some keys match) | ❌ none of the keys match | Partly | Partly |
+| Fan control | `F0Md`, `F0Tg` | ✅ | Expected to work | Probably needs changes | Probably needs changes | Probably needs changes |
+| Charge limit | `CHTE`, `CHIE` | ✅ | Depends on the macOS version (see below) | Same | Same | Same |
+
+Notes:
+
+- **Temperature keys change with each chip generation.** The list in `Core/SMC.swift` is the M2 one. On M3 none of them exist, so the temperature is missing and Manual fan mode falls back to Auto with an error. On M1, M4 and M5 only some keys match, so the average uses fewer cores. The [Stats](https://github.com/exelban/stats) project keeps per-generation lists in `Modules/Sensors/values.swift`.
+- **Fan control on M3 and later.** Writing the fan mode directly works on this M2 Max. Stats first writes `Ftst = 1` on M1–M4 and waits for `thermalmonitord` to let go, and on some newer Macs the mode key is lowercase (`F0md`). See `SMC/smc.swift` in Stats. MDeck does neither yet.
+- **Macs without a fan** (MacBook Air) have no fan to control. The fan card shows "Fan unavailable".
+- **Stay awake with the lid closed** only makes sense on laptops. It uses `pmset`, which exists on every Mac, so it is not chip-specific.
+
+### macOS versions
+
+| macOS | Status |
+|---|---|
+| 14 Sonoma – 26.5 | Expected to work. Tested on 26.5.1. |
+| 26.6 | Not tested. |
+| 26.7 and later | **Charge limit probably broken.** [Reported](https://github.com/charlie0129/batt/issues/151) to have the same change as macOS 27. |
+| 27 | **Charge limit broken.** Apple put the SMC charging keys behind a private entitlement (`com.apple.private.iokit.soc-limit`), so even a root helper can't write `CHTE`. |
+
+On macOS 27 other tools fall back to macOS's own charge limit (PowerUIAgent). [batt](https://github.com/charlie0129/batt) v0.9.0 does this and can set 10–99%. MDeck doesn't have this fallback yet; it would be the main change for newer macOS. On a broken version MDeck shows the SMC error in the window, and the battery charges to 100%.
+
+macOS's own charge limit (System Settings > Battery, macOS 26.4 and later) should stay at 100% while MDeck controls charging. Otherwise the lower of the two applies.
+
+### Other known limits
+
+- **Widget:** the build is ad-hoc signed and not notarized. On this Mac the widget registered, but it was never confirmed to appear in the Edit Widgets gallery. If it doesn't show up for you, signing it with a Developer ID or building it in Xcode may fix it.
+- **Shut down:** while the Mac is shut down nothing enforces the limit, and Apple silicon charges to 100% if it is plugged in. Use sleep instead.
+- **Other apps:** don't run MDeck next to AlDente, Macs Fan Control or similar tools. They fight over the same keys.
+
+## Install
+
+Requirements: an Apple silicon Mac, macOS 14 or later, and Xcode (tested with Xcode 26.5, Swift 6.3).
 
 ```bash
+git clone https://github.com/zetkiyak/MDeck.git
+cd MDeck
 ./build.sh
 ```
 
-Uygulamayı ve widget'ı derler, `~/Applications/MDeck.app` olarak kurar, masaüstüne kısayol koyar ve açar. Yalnız derlemek için `./build.sh --yalniz-derle`. Derleme `build.noindex/` klasörüne yapılır; adındaki `.noindex` Spotlight'ın bu kopyayı ikinci bir widget olarak kaydetmesini önler.
+`build.sh` builds the app, helper and widget, installs them as `~/Applications/MDeck.app`, adds a Desktop link and opens the app. To build only: `./build.sh --yalniz-derle`. Builds go to `build.noindex/` so Spotlight doesn't register a second copy of the widget.
 
-## Kullanım
+On first launch:
 
-- Masaüstündeki MDeck simgesi pencereyi açar. Menü çubuğundaki M simgesi küçük paneli açar: kapak, fan ve pil. Yalnız o an işe yarayan düğmeler görünür; kurulum ve diğer ayarlar penceredeki "Ayarlar"dadır.
-- Yayı parlak: kapak kapalıyken Mac uyumaz. Yayı soluk: normal davranış.
-- **Ekranı söndür** (varsayılan açık): kapak kapanınca bir saniye içinde `pmset displaysleepnow` çalışır, ekran söner. Şifre gerekmez. Kapak kapalıyken ekranı bir şey uyandırırsa (şarj takılması gibi) üç saniye sonra yeniden söndürülür. Harici ekran bağlıysa dokunulmaz. Ekran sönünce macOS kilitlenir; kapağı açınca Touch ID ya da şifre ister.
-- **Pildeyken de uyanık kal** (varsayılan açık): kapatılırsa uyanık kalma pile geçince durur, prize takınca sürer. Şifresiz kurulum gerekir. "Sınıra Boşalt" sırasında kablo takılı olduğu için durmaz.
-- Paneldeki "i" simgeleri kısa açıklamaları açar.
-- **Mac açılınca başlat** (varsayılan açık): `SMAppService.mainApp` ile giriş öğesi olur. Oturum açılışında pencere açılmaz, yalnız menü çubuğunda durur. Sistem Ayarları > Genel > Giriş Öğeleri'nde de görünür.
-- Her ayar değişikliğinde macOS şifre sorar. Pencereden "Şifresiz Kur" seçilirse `/etc/sudoers.d/uyanik` dosyası kurulur. Bu dosya yalnız `pmset -a disablesleep 0` ve `1` komutlarına şifresiz izin verir. "Kaldır" düğmesi dosyayı siler.
-- **Pil azalınca uyut** (varsayılan kapalı, önerilen %25): pil bu değere inince Uyanık kal kapanır, kapak kapalıysa Mac uyur. Şifresiz kurulum gerekir.
-- Panelden çıkarken ayar açıksa kapatılıp kapatılmayacağı sorulur.
+1. **Fan and charging:** click "Install…" in the window. The helper is installed once with your administrator password.
+2. **Stay awake without a password (optional):** "Set Up…" under "Password for the lid setting" adds `/etc/sudoers.d/uyanik`, which allows only `pmset -a disablesleep 0` and `1` without a password.
 
-## Dil ve ad
+## How it works
 
-- 13 dil: İngilizce, Türkçe, Almanca, Arapça, Çince (Basitleştirilmiş), Fransızca, Hintçe, İspanyolca, İtalyanca, Japonca, Korece, Portekizce (Brezilya), Rusça. Mac'in diline göre açılır, desteklenmiyorsa İngilizce; penceredeki "Dil" ile seçilebilir.
-- Kodda İngilizce metin anahtardır: `t("Charging to {0}", Pct(75))`. Çeviriler `Localization/*.json` içinde. `Scripts/make_strings.py` derlemede eksik ya da yer tutucusu bozuk çeviri bulursa durur.
-- Uygulamanın eski adı Uyanık. Ayarlar ve izinler korunsun diye iç kimlikler (`games.redzet.uyanik`, `uyanik://`, `/etc/sudoers.d/uyanik`) aynı kaldı.
+| Part | Folder | Runs as |
+|---|---|---|
+| App (menu bar, window) | `Sources/` | You |
+| Fan and charge helper | `Helper/`, `Core/` | root, as a LaunchDaemon (`games.redzet.uyanik.yardimci`) |
+| Widget | `Widget/`, `Shared/` | Sandboxed WidgetKit extension |
+| Translations | `Localization/*.json` | Compiled into the app |
 
-## Fan ve şarj
+- The app talks to the helper over XPC. The helper only accepts connections from the user who installed it, and checks the fan and battery every 5 seconds.
+- The helper writes to the SMC through IOKit (`Core/SMC.swift`). Before sleep it gives the fan back to macOS and stops charging if a limit is set. After wake it applies your settings again.
+- The widget reads state on its own and changes settings by opening `uyanik://` links that carry a random key, so a web page can't change your settings.
+- Internal names still use the app's old name, Uyanık ("awake" in Turkish): `games.redzet.uyanik`, `uyanik://`, `/etc/sudoers.d/uyanik`. Code comments are in Turkish.
 
-İkisi de SMC'ye yazar ve kök yetkisi ister. Pencereden "Kur…" seçilince `/Library/PrivilegedHelperTools/games.redzet.uyanik.yardimci` bir kez şifreyle kurulur; sonra şifre sorulmaz. Yardımcı Mac açılınca başlar, MDeck kapalıyken de çalışır ve yalnız kurulumu yapan kullanıcının isteklerini kabul eder.
+SMC keys used:
 
-- **Fan**: Otomatik (macOS), Elle (seçilen hız, iki fan birden), Tam güç. Elle ayarda en sıcak çekirdek 95°C'yi bulursa fan tam güce çıkar, 85°C'nin altında elle ayara döner. Sıcaklık okunamazsa, yardımcı durursa ya da Mac uyursa fan otomatiğe döner; uyanınca seçilen ayar yeniden uygulanır.
-- **Şarj sınırı** (ilk kurulumda açık, %80; AlDente'de sınır varsa o devralınır): anahtarla açılıp kapanır. Kapalıyken pil %100'e dolar, seçili yüzde saklanır ve açınca geri gelir. Aralık %20 ile %99. %50'nin altında uyarı çıkar; önerilen aralık %50–%80, tavsiye %60 (pil bunun üstünde beklerken daha hızlı yaşlanır). Sınırda şarj durur, Mac adaptörden çalışır. Pil sınırın iki puan altına inince yeniden dolar. Sınıra dolarken Mac kendiliğinden uyumaz; yine de uyursa şarj durur, uyanınca sürer.
-- **Sınıra Boşalt**: adaptör takılıyken pil sınıra inene kadar pilden çalışır.
-- **Bir Kez Doldur**: sınırı bir kereliğine yok sayıp %100'e doldurur. Adaptör çıkarılınca iptal olur.
-- Mac tamamen kapalıyken (kapat) sınır çalışmaz: Apple Silicon kapalıyken takılıysa %100'e dolar. Fişte bırakacaksan kapatmak yerine uyut.
-- macOS'un kendi sınırı (Sistem Ayarları > Pil) %100'de kalsın; daha düşükse o geçerli olur.
+| Key | Use |
+|---|---|
+| `FNum`, `F0Ac`, `F0Mn`, `F0Mx` | Fan count, current, minimum and maximum speed |
+| `F0Md`, `F0Tg` | Fan mode (0 auto, 1 manual) and target speed |
+| `Tp01`, `Tp05`, … | CPU core temperatures (M2 list) |
+| `CHTE` | Stop charging (`01 00 00 00`) |
+| `CHIE` | Cut the adapter so the Mac runs on battery (`08`) |
+| `VD0R` | Adapter input voltage, to tell if the cable is plugged in while the adapter is cut |
 
-Kullanılan SMC anahtarları: `F0Md`/`F0Tg` (fan modu ve hedefi), `CHTE` (şarjı durdur), `CHIE` (adaptörü kes). Apple bunları belgelemiyor; M2 Max ve macOS 26.5'e göre yazıldı. Bir macOS güncellemesinden sonra çalışmazsa hata pencerede görünür.
+## Porting to your Mac
 
-`Helper/` ya da `Core/` içinde yardımcının davranışı değişirse `HelperInfo.version` artırılmalı; uygulama "Yeniden Kur" ister.
+1. **Check which keys your Mac has.** The `smc` command-line tool in [Stats](https://github.com/exelban/stats/tree/master/SMC) or in [smcFanControl](https://github.com/hholtmann/smcFanControl/tree/master/smc-command) can list keys and values. Look for `CHTE`, `CHIE`, `F0Md`/`F0md`, `Ftst` and the `Tp`/`Te`/`Tf` temperature keys.
+2. **Temperature:** put your chip's core keys in `coreKeys` in `Core/SMC.swift`.
+3. **Fan:** if writing `F0Md` fails, add the `Ftst` unlock (M1–M4) or the lowercase key in `Helper/main.swift` (`updateFans`, `releaseFans`).
+4. **Charging on macOS 26.7 or 27:** add a native-limit fallback in `Helper/main.swift` (`updateCharging`). batt's `pkg/smc` and `pkg/powerui` folders are a good reference.
+5. **When you change the helper,** bump `HelperInfo.version` in `Core/Control.swift`. The app then asks to reinstall it.
+6. **Test without touching settings:**
 
-Eski uygulamaları kaldırmak için `./Scripts/eski_uygulamalari_kaldir.sh`.
+   ```bash
+   ~/Applications/MDeck.app/Contents/MacOS/MDeck --selftest /tmp/mdeck-test
+   ```
 
-## Widget
+   It reads the current state, runs the charge, fan and link checks, and renders the panel, window and widget in every language as PNG files.
 
-Masaüstüne sağ tıkla, "Widget'ları Düzenle…" seç, MDeck'i ara.
-
-- Küçük boy: kapak kapalıyken uyanık mı, ekran söner mi, pil yüzdesi. Tıklayınca pencere açılır.
-- Orta boy: sağda iki anahtar, "Uyanık kal" ve "Ekranı söndür". Tıklayınca ayar değişir.
-
-Widget kum havuzunda çalışır. Durumu IORegistry'den (`SleepDisabled`), pili IOPS'tan, ekranı söndürme ayarını uygulamanın tercihlerinden okur (salt okuma istisnası, `Widget/UyanikWidget.entitlements`). Anahtarlar `uyanik://kapak?ac=1&anahtar=…` bağlantısını açar. Anahtar uygulamanın ürettiği rastgele bir değerdir; anahtarı tutmayan bağlantı yalnız pencereyi açar, böylece bir web sayfası ayarı değiştiremez.
-
-## Deneme
-
-```bash
-~/Applications/MDeck.app/Contents/MacOS/MDeck --selftest /tmp/uyanik-deneme
-```
-
-Hiçbir ayara dokunmadan durumu okur, bağlantı güvenliğini dener, panelin, pencerenin ve widget'ın açık ve koyu görünümünü PNG olarak kaydeder. Kurulu kopyadan çalıştır: derleme klasöründeki kopya LaunchServices'e ikinci bir uygulama olarak kaydolabilir.
-
-Kapak olaylarının günlüğü:
+Logs:
 
 ```bash
 /usr/bin/log show --last 10m --predicate 'subsystem == "games.redzet.uyanik"'
 ```
 
-## Kaldırma
+Pull requests with results from other Macs are welcome. Please mention the model, chip and macOS version.
 
-1. Pencereden hem yardımcıyı hem şifresiz kurulumu "Kaldır".
-2. Ayar açıksa kapat. "Mac açılınca başlat" anahtarını kapat.
-3. Masaüstündeki widget'ı kaldır.
-4. `~/Applications/MDeck.app` ve masaüstündeki `MDeck` kısayolunu sil.
+## Uninstall
+
+1. In the window, "Remove" the helper (fan and charging go back to macOS) and the password-free setup.
+2. Turn off "Stay awake" and "Open at login".
+3. Remove the widget from the desktop.
+4. Delete `~/Applications/MDeck.app` and the `MDeck` link on the Desktop.
+
+## Credits
+
+- [Stats](https://github.com/exelban/stats) for per-chip SMC sensor and fan keys.
+- [batt](https://github.com/charlie0129/batt) for the research on charging keys in newer macOS versions.
+
+## License
+
+[MIT](LICENSE)
